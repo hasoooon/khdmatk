@@ -10,7 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 const String kApiUrl = 'https://khdmatk.wuaze.com/api.php';
 
 class ApiClient {
-  static Future<Map<String, dynamic>> call(
+  static Future> call(
     String action, {
     Map<String, String>? query,
     Map<String, dynamic>? body,
@@ -58,21 +58,21 @@ class ApiClient {
 
 class LocalCache {
   static late SharedPreferences _prefs;
-  static List<Map<String, dynamic>> bookings = <Map<String, dynamic>>[];
-  static List<Map<String, dynamic>> categories = <Map<String, dynamic>>[];
-  static List<Map<String, dynamic>> specialties = <Map<String, dynamic>>[];
-  static List<Map<String, dynamic>> governorates = <Map<String, dynamic>>[];
-  static List<Map<String, dynamic>> cities = <Map<String, dynamic>>[];
-  static List<Map<String, dynamic>> providers = <Map<String, dynamic>>[];
+  static List> bookings = >[];
+  static List> categories = >[];
+  static List> specialties = >[];
+  static List> governorates = >[];
+  static List> cities = >[];
+  static List> providers = >[];
   static Map<String, dynamic> site = <String, dynamic>{};
   static String savedName = '';
   static String savedPhone = '';
 
-  static List<Map<String, dynamic>> _toMapList(String? jsonStr) {
-    if (jsonStr == null || jsonStr.isEmpty) return <Map<String, dynamic>>[];
+  static List> _toMapList(String? jsonStr) {
+    if (jsonStr == null || jsonStr.isEmpty) return >[];
     final list = jsonDecode(jsonStr) as List<dynamic>;
     return list
-        .whereType<Map>()
+        .whereType()
         .map((e) => Map<String, dynamic>.from(e))
         .toList();
   }
@@ -109,10 +109,10 @@ class LocalCache {
   }
 
   static Future<void> saveMeta({
-    required List<Map<String, dynamic>> cats,
-    required List<Map<String, dynamic>> specs,
-    required List<Map<String, dynamic>> govs,
-    required List<Map<String, dynamic>> cityList,
+    required List> cats,
+    required List> specs,
+    required List> govs,
+    required List> cityList,
     required Map<String, dynamic> siteConfig,
   }) async {
     categories = cats;
@@ -127,7 +127,7 @@ class LocalCache {
     await _prefs.setString('app_site', jsonEncode(siteConfig));
   }
 
-  static Future<void> saveProviders(List<Map<String, dynamic>> list) async {
+  static Future<void> saveProviders(List> list) async {
     providers = list;
     await _prefs.setString('app_providers', jsonEncode(list));
   }
@@ -163,7 +163,9 @@ class Formatters {
 
   static String formatPrice(num value) {
     if (value == 0) return 'مجانًا';
-    final clean = value == value.roundToDouble() ? value.toInt().toString() : value.toStringAsFixed(2);
+    final clean = value == value.roundToDouble()
+        ? value.toInt().toString()
+        : value.toStringAsFixed(2);
     return '$clean جنيه';
   }
 
@@ -251,7 +253,6 @@ class KhdmatkApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // ألوان مستوحاة من هوية الموقع (#2563EB و #7657D5) مع طابع تطبيق أصلي
     const Color primaryBlue = Color(0xFF2563EB);
     const Color accentViolet = Color(0xFF7657D5);
     final siteTitle = (LocalCache.site['site_name'] ?? 'خدماتك').toString().trim();
@@ -361,11 +362,11 @@ class ExploreScreen extends StatefulWidget {
 }
 
 class _ExploreScreenState extends State<ExploreScreen> {
-  List<Map<String, dynamic>> _cats = List.of(LocalCache.categories);
-  List<Map<String, dynamic>> _specs = List.of(LocalCache.specialties);
-  List<Map<String, dynamic>> _govs = List.of(LocalCache.governorates);
-  List<Map<String, dynamic>> _cities = List.of(LocalCache.cities);
-  List<Map<String, dynamic>> _providers = List.of(LocalCache.providers);
+  List> _cats = List.of(LocalCache.categories);
+  List> _specs = List.of(LocalCache.specialties);
+  List> _govs = List.of(LocalCache.governorates);
+  List> _cities = List.of(LocalCache.cities);
+  List> _providers = List.of(LocalCache.providers);
   Map<String, dynamic> _site = Map.of(LocalCache.site);
 
   int _selectedCat = 0;
@@ -434,9 +435,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
     }
   }
 
-  List<Map<String, dynamic>> _castMaps(dynamic raw) {
-    if (raw is! List) return <Map<String, dynamic>>[];
-    return raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+  List> _castMaps(dynamic raw) {
+    if (raw is! List) return >[];
+    return raw.whereType().map((e) => Map<String, dynamic>.from(e)).toList();
   }
 
   bool get _hasActiveFilters =>
@@ -944,7 +945,7 @@ class _ProviderDetailScreenState extends State<ProviderDetailScreen> {
   void _startBooking(Map<String, dynamic> service) {
     final p = Map<String, dynamic>.from(_data!['p'] as Map);
     final services = (_data!['services'] as List)
-        .whereType<Map>()
+        .whereType()
         .map((e) => Map<String, dynamic>.from(e))
         .toList();
     Navigator.push(
@@ -976,11 +977,11 @@ class _ProviderDetailScreenState extends State<ProviderDetailScreen> {
 
     final p = Map<String, dynamic>.from(_data!['p'] as Map);
     final services = ((_data!['services'] as List?) ?? <dynamic>[])
-        .whereType<Map>()
+        .whereType()
         .map((e) => Map<String, dynamic>.from(e))
         .toList();
     final reviews = ((_data!['reviews'] as List?) ?? <dynamic>[])
-        .whereType<Map>()
+        .whereType()
         .map((e) => Map<String, dynamic>.from(e))
         .toList();
 
@@ -1185,7 +1186,7 @@ class _ProviderDetailScreenState extends State<ProviderDetailScreen> {
 
 class BookingFlowScreen extends StatefulWidget {
   final Map<String, dynamic> provider;
-  final List<Map<String, dynamic>> services;
+  final List> services;
   final int initialServiceId;
 
   const BookingFlowScreen({
@@ -1203,7 +1204,7 @@ class _BookingFlowScreenState extends State<BookingFlowScreen> {
   late int _serviceId = widget.initialServiceId;
   String? _selectedDay;
   String? _selectedSlot;
-  List<Map<String, dynamic>>? _slots;
+  List>? _slots;
   bool _submitting = false;
   String? _formError;
 
@@ -1244,14 +1245,14 @@ class _BookingFlowScreenState extends State<BookingFlowScreen> {
       if (mounted) {
         setState(() {
           _slots = raw
-              .whereType<Map>()
+              .whereType()
               .map((e) => Map<String, dynamic>.from(e))
               .toList();
         });
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _slots = <Map<String, dynamic>>[]);
+        setState(() => _slots = >[]);
         showToast(context, e.toString());
       }
     }
