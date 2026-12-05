@@ -6,11 +6,10 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-// رابط الـ API المتصل مباشرة بنفس قاعدة بيانات الموقع
 const String kApiUrl = 'https://khdmatk.wuaze.com/api.php';
 
 class ApiClient {
-  static Future<Map<String, dynamic>> call(
+  static Future> call(
     String action, {
     Map<String, String>? query,
     Map<String, dynamic>? body,
@@ -49,7 +48,7 @@ class ApiClient {
       throw 'تعذر قراءة بيانات الخادم، جرّب بعد قليل.';
     }
 
-    if (response.statusCode >= 400) {
+    if (response.statusCode >= 400 || decoded['ok'] == false) {
       throw (decoded['error'] ?? 'حدثت مشكلة أثناء تنفيذ الطلب').toString();
     }
     return decoded;
@@ -58,23 +57,21 @@ class ApiClient {
 
 class LocalCache {
   static late SharedPreferences _prefs;
-  static List<Map<String, dynamic>> bookings = <Map<String, dynamic>>[];
-  static List<Map<String, dynamic>> categories = <Map<String, dynamic>>[];
-  static List<Map<String, dynamic>> specialties = <Map<String, dynamic>>[];
-  static List<Map<String, dynamic>> governorates = <Map<String, dynamic>>[];
-  static List<Map<String, dynamic>> cities = <Map<String, dynamic>>[];
-  static List<Map<String, dynamic>> providers = <Map<String, dynamic>>[];
+  static List> bookings = >[];
+  static List> categories = >[];
+  static List> specialties = >[];
+  static List> governorates = >[];
+  static List> cities = >[];
+  static List> providers = >[];
   static Map<String, dynamic> site = <String, dynamic>{};
+  static Map<String, dynamic> sessionUser = <String, dynamic>{};
   static String savedName = '';
   static String savedPhone = '';
 
-  static List<Map<String, dynamic>> _toMapList(String? jsonStr) {
-    if (jsonStr == null || jsonStr.isEmpty) return <Map<String, dynamic>>[];
+  static List> _toMapList(String? jsonStr) {
+    if (jsonStr == null || jsonStr.isEmpty) return >[];
     final list = jsonDecode(jsonStr) as List<dynamic>;
-    return list
-        .whereType<Map>()
-        .map((e) => Map<String, dynamic>.from(e))
-        .toList();
+    return list.whereType().map((e) => Map<String, dynamic>.from(e)).toList();
   }
 
   static Future<void> init() async {
@@ -85,13 +82,19 @@ class LocalCache {
     governorates = _toMapList(_prefs.getString('app_govs'));
     cities = _toMapList(_prefs.getString('app_cities'));
     providers = _toMapList(_prefs.getString('app_providers'));
+
     final siteRaw = _prefs.getString('app_site');
     if (siteRaw != null && siteRaw.isNotEmpty) {
       final decodedSite = jsonDecode(siteRaw);
-      if (decodedSite is Map) {
-        site = Map<String, dynamic>.from(decodedSite);
-      }
+      if (decodedSite is Map) site = Map<String, dynamic>.from(decodedSite);
     }
+
+    final userRaw = _prefs.getString('app_session_user');
+    if (userRaw != null && userRaw.isNotEmpty) {
+      final decodedUser = jsonDecode(userRaw);
+      if (decodedUser is Map) sessionUser = Map<String, dynamic>.from(decodedUser);
+    }
+
     savedName = _prefs.getString('app_client_name') ?? '';
     savedPhone = _prefs.getString('app_client_phone') ?? '';
   }
@@ -109,10 +112,10 @@ class LocalCache {
   }
 
   static Future<void> saveMeta({
-    required List<Map<String, dynamic>> cats,
-    required List<Map<String, dynamic>> specs,
-    required List<Map<String, dynamic>> govs,
-    required List<Map<String, dynamic>> cityList,
+    required List> cats,
+    required List> specs,
+    required List> govs,
+    required List> cityList,
     required Map<String, dynamic> siteConfig,
   }) async {
     categories = cats;
@@ -127,7 +130,7 @@ class LocalCache {
     await _prefs.setString('app_site', jsonEncode(siteConfig));
   }
 
-  static Future<void> saveProviders(List<Map<String, dynamic>> list) async {
+  static Future<void> saveProviders(List> list) async {
     providers = list;
     await _prefs.setString('app_providers', jsonEncode(list));
   }
@@ -137,6 +140,16 @@ class LocalCache {
     savedPhone = phone;
     await _prefs.setString('app_client_name', name);
     await _prefs.setString('app_client_phone', phone);
+  }
+
+  static Future<void> saveSessionUser(Map<String, dynamic> user) async {
+    sessionUser = user;
+    await _prefs.setString('app_session_user', jsonEncode(user));
+  }
+
+  static Future<void> clearSessionUser() async {
+    sessionUser = <String, dynamic>{};
+    await _prefs.remove('app_session_user');
   }
 }
 
@@ -163,7 +176,9 @@ class Formatters {
 
   static String formatPrice(num value) {
     if (value == 0) return 'مجانًا';
-    final clean = value == value.roundToDouble() ? value.toInt().toString() : value.toStringAsFixed(2);
+    final clean = value == value.roundToDouble()
+        ? value.toInt().toString()
+        : value.toStringAsFixed(2);
     return '$clean جنيه';
   }
 
@@ -251,7 +266,6 @@ class KhdmatkApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // ألوان مستوحاة من هوية الموقع (#2563EB و #7657D5) مع طابع تطبيق أصلي
     const Color primaryBlue = Color(0xFF2563EB);
     const Color accentViolet = Color(0xFF7657D5);
     final siteTitle = (LocalCache.site['site_name'] ?? 'خدماتك').toString().trim();
@@ -353,6 +367,7 @@ class _MainScaffoldState extends State<MainScaffold> {
   }
 }
 
+// 1. شاشة الاستكشاف والبحث والفلترة
 class ExploreScreen extends StatefulWidget {
   const ExploreScreen({super.key});
 
@@ -361,11 +376,11 @@ class ExploreScreen extends StatefulWidget {
 }
 
 class _ExploreScreenState extends State<ExploreScreen> {
-  List<Map<String, dynamic>> _cats = List.of(LocalCache.categories);
-  List<Map<String, dynamic>> _specs = List.of(LocalCache.specialties);
-  List<Map<String, dynamic>> _govs = List.of(LocalCache.governorates);
-  List<Map<String, dynamic>> _cities = List.of(LocalCache.cities);
-  List<Map<String, dynamic>> _providers = List.of(LocalCache.providers);
+  List> _cats = List.of(LocalCache.categories);
+  List> _specs = List.of(LocalCache.specialties);
+  List> _govs = List.of(LocalCache.governorates);
+  List> _cities = List.of(LocalCache.cities);
+  List> _providers = List.of(LocalCache.providers);
   Map<String, dynamic> _site = Map.of(LocalCache.site);
 
   int _selectedCat = 0;
@@ -434,9 +449,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
     }
   }
 
-  List<Map<String, dynamic>> _castMaps(dynamic raw) {
-    if (raw is! List) return <Map<String, dynamic>>[];
-    return raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+  List> _castMaps(dynamic raw) {
+    if (raw is! List) return >[];
+    return raw.whereType().map((e) => Map<String, dynamic>.from(e)).toList();
   }
 
   bool get _hasActiveFilters =>
@@ -490,139 +505,31 @@ class _ExploreScreenState extends State<ExploreScreen> {
     }
   }
 
+  // 2. شاشة الفلترة المتقدمة (التخصص والمحافظة والمدينة)
   void _openFilterSheet() {
-    int tempGov = _selectedGov;
-    int tempCity = _selectedCity;
-    int tempSpec = _selectedSpec;
-
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setModalState) {
-            final filteredCities = tempGov == 0
-                ? _cities
-                : _cities.where((c) => c['gid'] == tempGov).toList();
-            final filteredSpecs = _selectedCat == 0
-                ? _specs
-                : _specs.where((s) => s['cid'] == _selectedCat).toList();
-
-            return Padding(
-              padding: EdgeInsets.fromLTRB(
-                20,
-                8,
-                20,
-                MediaQuery.of(ctx).viewInsets.bottom + 24,
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  const Text(
-                    'تصفية النتائج',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 14),
-                  if (filteredSpecs.isNotEmpty) ...[
-                    DropdownButtonFormField<int>(
-                      value: filteredSpecs.any((s) => s['id'] == tempSpec) ? tempSpec : 0,
-                      decoration: const InputDecoration(
-                        labelText: 'التخصص',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: <DropdownMenuItem<int>>[
-                        const DropdownMenuItem<int>(value: 0, child: Text('كل التخصصات')),
-                        ...filteredSpecs.map(
-                          (s) => DropdownMenuItem<int>(
-                            value: s['id'] as int,
-                            child: Text('${s['name']}'),
-                          ),
-                        ),
-                      ],
-                      onChanged: (v) => setModalState(() => tempSpec = v ?? 0),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  DropdownButtonFormField<int>(
-                    value: _govs.any((g) => g['id'] == tempGov) ? tempGov : 0,
-                    decoration: const InputDecoration(
-                      labelText: 'المحافظة',
-                      border: OutlineInputBorder(),
-                    ),
-                    items: <DropdownMenuItem<int>>[
-                      const DropdownMenuItem<int>(value: 0, child: Text('كل المحافظات')),
-                      ..._govs.map(
-                        (g) => DropdownMenuItem<int>(
-                          value: g['id'] as int,
-                          child: Text('${g['name']}'),
-                        ),
-                      ),
-                    ],
-                    onChanged: (v) => setModalState(() {
-                      tempGov = v ?? 0;
-                      tempCity = 0;
-                    }),
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<int>(
-                    value: filteredCities.any((c) => c['id'] == tempCity) ? tempCity : 0,
-                    decoration: const InputDecoration(
-                      labelText: 'المدينة',
-                      border: OutlineInputBorder(),
-                    ),
-                    items: <DropdownMenuItem<int>>[
-                      const DropdownMenuItem<int>(value: 0, child: Text('كل المدن')),
-                      ...filteredCities.map(
-                        (c) => DropdownMenuItem<int>(
-                          value: c['id'] as int,
-                          child: Text('${c['name']}'),
-                        ),
-                      ),
-                    ],
-                    onChanged: (v) => setModalState(() => tempCity = v ?? 0),
-                  ),
-                  const SizedBox(height: 18),
-                  Row(
-                    children: <Widget>[
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () {
-                            setState(() {
-                              _selectedGov = 0;
-                              _selectedCity = 0;
-                              _selectedSpec = 0;
-                            });
-                            Navigator.pop(ctx);
-                            _fetchProviders();
-                          },
-                          child: const Text('إعادة ضبط'),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: FilledButton(
-                          onPressed: () {
-                            setState(() {
-                              _selectedGov = tempGov;
-                              _selectedCity = tempCity;
-                              _selectedSpec = tempSpec;
-                            });
-                            Navigator.pop(ctx);
-                            _fetchProviders();
-                          },
-                          child: const Text('تطبيق الفلتر'),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            );
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => FilterScreen(
+          cats: _cats,
+          specs: _specs,
+          govs: _govs,
+          cities: _cities,
+          initialCat: _selectedCat,
+          initialSpec: _selectedSpec,
+          initialGov: _selectedGov,
+          initialCity: _selectedCity,
+          onApply: (cat, spec, gov, city) {
+            setState(() {
+              _selectedCat = cat;
+              _selectedSpec = spec;
+              _selectedGov = gov;
+              _selectedCity = city;
+            });
+            _fetchProviders(cacheDefault: true);
           },
-        );
-      },
+        ),
+      ),
     );
   }
 
@@ -780,6 +687,161 @@ class _ExploreScreenState extends State<ExploreScreen> {
   }
 }
 
+class FilterScreen extends StatefulWidget {
+  final List> cats;
+  final List> specs;
+  final List> govs;
+  final List> cities;
+  final int initialCat;
+  final int initialSpec;
+  final int initialGov;
+  final int initialCity;
+  final void Function(int cat, int spec, int gov, int city) onApply;
+
+  const FilterScreen({
+    required this.cats,
+    required this.specs,
+    required this.govs,
+    required this.cities,
+    required this.initialCat,
+    required this.initialSpec,
+    required this.initialGov,
+    required this.initialCity,
+    required this.onApply,
+    super.key,
+  });
+
+  @override
+  State<FilterScreen> createState() => _FilterScreenState();
+}
+
+class _FilterScreenState extends State<FilterScreen> {
+  late int _cat = widget.initialCat;
+  late int _spec = widget.initialSpec;
+  late int _gov = widget.initialGov;
+  late int _city = widget.initialCity;
+
+  @override
+  Widget build(BuildContext context) {
+    final filteredSpecs = _cat == 0
+        ? widget.specs
+        : widget.specs.where((s) => s['cid'] == _cat).toList();
+    final filteredCities = _gov == 0
+        ? widget.cities
+        : widget.cities.where((c) => c['gid'] == _gov).toList();
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('تصفية النتائج')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: <Widget>[
+          DropdownButtonFormField<int>(
+            value: widget.cats.any((c) => c['id'] == _cat) ? _cat : 0,
+            decoration: const InputDecoration(
+              labelText: 'القسم',
+              border: OutlineInputBorder(),
+            ),
+            items: <DropdownMenuItem<int>>[
+              const DropdownMenuItem<int>(value: 0, child: Text('كل الأقسام')),
+              ...widget.cats.map(
+                (c) => DropdownMenuItem<int>(
+                  value: c['id'] as int,
+                  child: Text('${c['icon'] ?? ''} ${c['name']}'.trim()),
+                ),
+              ),
+            ],
+            onChanged: (v) => setState(() {
+              _cat = v ?? 0;
+              _spec = 0;
+            }),
+          ),
+          const SizedBox(height: 14),
+          DropdownButtonFormField<int>(
+            value: filteredSpecs.any((s) => s['id'] == _spec) ? _spec : 0,
+            decoration: const InputDecoration(
+              labelText: 'التخصص',
+              border: OutlineInputBorder(),
+            ),
+            items: <DropdownMenuItem<int>>[
+              const DropdownMenuItem<int>(value: 0, child: Text('كل التخصصات')),
+              ...filteredSpecs.map(
+                (s) => DropdownMenuItem<int>(
+                  value: s['id'] as int,
+                  child: Text('${s['name']}'),
+                ),
+              ),
+            ],
+            onChanged: (v) => setState(() => _spec = v ?? 0),
+          ),
+          const SizedBox(height: 14),
+          DropdownButtonFormField<int>(
+            value: widget.govs.any((g) => g['id'] == _gov) ? _gov : 0,
+            decoration: const InputDecoration(
+              labelText: 'المحافظة',
+              border: OutlineInputBorder(),
+            ),
+            items: <DropdownMenuItem<int>>[
+              const DropdownMenuItem<int>(value: 0, child: Text('كل المحافظات')),
+              ...widget.govs.map(
+                (g) => DropdownMenuItem<int>(
+                  value: g['id'] as int,
+                  child: Text('${g['name']}'),
+                ),
+              ),
+            ],
+            onChanged: (v) => setState(() {
+              _gov = v ?? 0;
+              _city = 0;
+            }),
+          ),
+          const SizedBox(height: 14),
+          DropdownButtonFormField<int>(
+            value: filteredCities.any((c) => c['id'] == _city) ? _city : 0,
+            decoration: const InputDecoration(
+              labelText: 'المدينة',
+              border: OutlineInputBorder(),
+            ),
+            items: <DropdownMenuItem<int>>[
+              const DropdownMenuItem<int>(value: 0, child: Text('كل المدن')),
+              ...filteredCities.map(
+                (c) => DropdownMenuItem<int>(
+                  value: c['id'] as int,
+                  child: Text('${c['name']}'),
+                ),
+              ),
+            ],
+            onChanged: (v) => setState(() => _city = v ?? 0),
+          ),
+          const SizedBox(height: 22),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: () {
+                    widget.onApply(0, 0, 0, 0);
+                    Navigator.pop(context);
+                  },
+                  child: const Text('إعادة ضبط'),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: FilledButton(
+                  onPressed: () {
+                    widget.onApply(_cat, _spec, _gov, _city);
+                    Navigator.pop(context);
+                  },
+                  child: const Text('تطبيق الفلتر'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _CategoryChip extends StatelessWidget {
   final String label;
   final bool selected;
@@ -902,6 +964,7 @@ class _ProviderCard extends StatelessWidget {
   }
 }
 
+// 3. شاشة تفاصيل مقدم الخدمة والخدمات والتقييمات
 class ProviderDetailScreen extends StatefulWidget {
   final int providerId;
 
@@ -944,7 +1007,7 @@ class _ProviderDetailScreenState extends State<ProviderDetailScreen> {
   void _startBooking(Map<String, dynamic> service) {
     final p = Map<String, dynamic>.from(_data!['p'] as Map);
     final services = (_data!['services'] as List)
-        .whereType<Map>()
+        .whereType()
         .map((e) => Map<String, dynamic>.from(e))
         .toList();
     Navigator.push(
@@ -976,11 +1039,11 @@ class _ProviderDetailScreenState extends State<ProviderDetailScreen> {
 
     final p = Map<String, dynamic>.from(_data!['p'] as Map);
     final services = ((_data!['services'] as List?) ?? <dynamic>[])
-        .whereType<Map>()
+        .whereType()
         .map((e) => Map<String, dynamic>.from(e))
         .toList();
     final reviews = ((_data!['reviews'] as List?) ?? <dynamic>[])
-        .whereType<Map>()
+        .whereType()
         .map((e) => Map<String, dynamic>.from(e))
         .toList();
 
@@ -999,9 +1062,7 @@ class _ProviderDetailScreenState extends State<ProviderDetailScreen> {
                 padding: const EdgeInsets.all(14),
                 child: FilledButton(
                   onPressed: () => _startBooking(services.first),
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(48),
-                  ),
+                  style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
                   child: const Text('احجز موعدك الآن'),
                 ),
               ),
@@ -1183,9 +1244,10 @@ class _ProviderDetailScreenState extends State<ProviderDetailScreen> {
   }
 }
 
+// 4. شاشة حجز المواعيد
 class BookingFlowScreen extends StatefulWidget {
   final Map<String, dynamic> provider;
-  final List<Map<String, dynamic>> services;
+  final List> services;
   final int initialServiceId;
 
   const BookingFlowScreen({
@@ -1203,7 +1265,7 @@ class _BookingFlowScreenState extends State<BookingFlowScreen> {
   late int _serviceId = widget.initialServiceId;
   String? _selectedDay;
   String? _selectedSlot;
-  List<Map<String, dynamic>>? _slots;
+  List>? _slots;
   bool _submitting = false;
   String? _formError;
 
@@ -1243,15 +1305,12 @@ class _BookingFlowScreenState extends State<BookingFlowScreen> {
       final raw = (res['slots'] as List?) ?? <dynamic>[];
       if (mounted) {
         setState(() {
-          _slots = raw
-              .whereType<Map>()
-              .map((e) => Map<String, dynamic>.from(e))
-              .toList();
+          _slots = raw.whereType().map((e) => Map<String, dynamic>.from(e)).toList();
         });
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _slots = <Map<String, dynamic>>[]);
+        setState(() => _slots = >[]);
         showToast(context, e.toString());
       }
     }
@@ -1469,6 +1528,7 @@ class _BookingFlowScreenState extends State<BookingFlowScreen> {
   }
 }
 
+// 5. شاشة تذكرة الحجز والـ QR والتقييم والإلغاء
 class BookingTicketScreen extends StatefulWidget {
   final Map<String, dynamic> booking;
   final String? bannerMessage;
@@ -1770,6 +1830,7 @@ class _BookingTicketScreenState extends State<BookingTicketScreen> {
   }
 }
 
+// 6. شاشة حجوزاتي (القادمة والسابقة)
 class MyBookingsScreen extends StatefulWidget {
   const MyBookingsScreen({super.key});
 
@@ -1910,6 +1971,940 @@ class _BookingTile extends StatelessWidget {
   }
 }
 
+// 7. شاشة تسجيل الدخول
+class LoginScreen extends StatefulWidget {
+  const LoginScreen({super.key});
+
+  @override
+  State<LoginScreen> createState() => _LoginScreenState();
+}
+
+class _LoginScreenState extends State<LoginScreen> {
+  final TextEditingController _userCtrl = TextEditingController();
+  final TextEditingController _passCtrl = TextEditingController();
+  bool _loading = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _userCtrl.dispose();
+    _passCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final u = _userCtrl.text.trim();
+    final p = _passCtrl.text;
+    if (u.isEmpty || p.isEmpty) {
+      setState(() => _error = 'يرجى إدخال رقم الموبايل وكلمة السر.');
+      return;
+    }
+
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+
+    try {
+      final res = await ApiClient.call(
+        'login',
+        body: <String, dynamic>{
+          'username': u,
+          'password': p,
+        },
+      );
+      final user = Map<String, dynamic>.from(res['user'] as Map);
+      user['password'] = p;
+      await LocalCache.saveSessionUser(user);
+
+      if (!mounted) return;
+      setState(() => _loading = false);
+      showToast(context, 'تم تسجيل الدخول بنجاح.');
+
+      final role = (user['role'] ?? '').toString();
+      if (role == 'clinic') {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute<void>(builder: (_) => ProviderDashboardScreen(user: user)),
+        );
+      } else if (role == 'owner' || role == 'manager' || role == 'developer') {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute<void>(builder: (_) => AdminDashboardScreen(user: user)),
+        );
+      } else {
+        Navigator.pop(context);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _error = e.toString();
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('تسجيل الدخول')),
+      body: ListView(
+        padding: const EdgeInsets.all(18),
+        children: <Widget>[
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  const Text(
+                    'مرحبًا بك',
+                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text('سجّل دخولك للوصول إلى لوحة مقدم الخدمة أو لوحة الإدارة.'),
+                  const SizedBox(height: 18),
+                  TextField(
+                    controller: _userCtrl,
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(
+                      labelText: 'رقم الموبايل أو اسم المستخدم',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _passCtrl,
+                    obscureText: true,
+                    decoration: const InputDecoration(
+                      labelText: 'كلمة السر',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  if (_error != null) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      _error!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 18),
+                  FilledButton(
+                    onPressed: _loading ? null : _submit,
+                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                    child: Text(_loading ? 'جاري الدخول...' : 'دخول'),
+                  ),
+                  const SizedBox(height: 12),
+                  TextButton(
+                    onPressed: () {
+                      Navigator.pushReplacement(
+                        context,
+                        MaterialPageRoute<void>(builder: (_) => const RegisterProviderScreen()),
+                      );
+                    },
+                    child: const Text('مقدم خدمة جديد؟ سجّل نشاطك الآن'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// 8. شاشة تسجيل مقدم خدمة جديد
+class RegisterProviderScreen extends StatefulWidget {
+  const RegisterProviderScreen({super.key});
+
+  @override
+  State<RegisterProviderScreen> createState() => _RegisterProviderScreenState();
+}
+
+class _RegisterProviderScreenState extends State<RegisterProviderScreen> {
+  final TextEditingController _nameCtrl = TextEditingController();
+  final TextEditingController _titleCtrl = TextEditingController();
+  final TextEditingController _phoneCtrl = TextEditingController();
+  final TextEditingController _passCtrl = TextEditingController();
+  final TextEditingController _feeCtrl = TextEditingController(text: '0');
+  final TextEditingController _addressCtrl = TextEditingController();
+  final TextEditingController _mapsCtrl = TextEditingController();
+  final TextEditingController _aboutCtrl = TextEditingController();
+
+  int _catId = LocalCache.categories.isNotEmpty ? (LocalCache.categories.first['id'] as int) : 0;
+  int _specId = 0;
+  int _govId = LocalCache.governorates.isNotEmpty ? (LocalCache.governorates.first['id'] as int) : 0;
+  int _cityId = 0;
+  bool _submitting = false;
+  String? _message;
+  bool _isOk = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncDefaultCity();
+  }
+
+  void _syncDefaultCity() {
+    final matching = _govId == 0
+        ? LocalCache.cities
+        : LocalCache.cities.where((c) => c['gid'] == _govId).toList();
+    if (matching.isNotEmpty && !matching.any((c) => c['id'] == _cityId)) {
+      _cityId = matching.first['id'] as int;
+    }
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _titleCtrl.dispose();
+    _phoneCtrl.dispose();
+    _passCtrl.dispose();
+    _feeCtrl.dispose();
+    _addressCtrl.dispose();
+    _mapsCtrl.dispose();
+    _aboutCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _register() async {
+    setState(() {
+      _submitting = true;
+      _message = null;
+      _isOk = false;
+    });
+
+    try {
+      final res = await ApiClient.call(
+        'register_provider',
+        body: <String, dynamic>{
+          'name': _nameCtrl.text.trim(),
+          'title': _titleCtrl.text.trim(),
+          'phone': _phoneCtrl.text.trim(),
+          'password': _passCtrl.text,
+          'category_id': _catId,
+          'specialty_id': _specId,
+          'city_id': _cityId,
+          'address': _addressCtrl.text.trim(),
+          'maps_url': _mapsCtrl.text.trim(),
+          'about': _aboutCtrl.text.trim(),
+          'fee': double.tryParse(_feeCtrl.text.trim()) ?? 0,
+        },
+      );
+      if (mounted) {
+        setState(() {
+          _submitting = false;
+          _isOk = true;
+          _message = (res['message'] ?? 'تم إرسال طلب التسجيل بنجاح.').toString();
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _submitting = false;
+          _isOk = false;
+          _message = e.toString();
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final specs = _catId == 0
+        ? LocalCache.specialties
+        : LocalCache.specialties.where((s) => s['cid'] == _catId).toList();
+    final cities = _govId == 0
+        ? LocalCache.cities
+        : LocalCache.cities.where((c) => c['gid'] == _govId).toList();
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('انضم كمقدم خدمة')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: <Widget>[
+          if (_message != null)
+            Card(
+              color: _isOk
+                  ? Colors.green.withValues(alpha: 0.14)
+                  : Theme.of(context).colorScheme.errorContainer,
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Text(
+                  _message!,
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: _isOk ? Colors.green.shade800 : Theme.of(context).colorScheme.onErrorContainer,
+                  ),
+                ),
+              ),
+            ),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                children: <Widget>[
+                  TextField(
+                    controller: _nameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'الاسم أو اسم النشاط',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _titleCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'اللقب أو الوصف المختصر (اختياري)',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<int>(
+                    value: LocalCache.categories.any((c) => c['id'] == _catId) ? _catId : 0,
+                    decoration: const InputDecoration(
+                      labelText: 'القسم',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: <DropdownMenuItem<int>>[
+                      const DropdownMenuItem<int>(value: 0, child: Text('اختر القسم')),
+                      ...LocalCache.categories.map(
+                        (c) => DropdownMenuItem<int>(
+                          value: c['id'] as int,
+                          child: Text('${c['name']}'),
+                        ),
+                      ),
+                    ],
+                    onChanged: (v) => setState(() {
+                      _catId = v ?? 0;
+                      _specId = 0;
+                    }),
+                  ),
+                  if (specs.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<int>(
+                      value: specs.any((s) => s['id'] == _specId) ? _specId : 0,
+                      decoration: const InputDecoration(
+                        labelText: 'التخصص',
+                        border: OutlineInputBorder(),
+                      ),
+                      items: <DropdownMenuItem<int>>[
+                        const DropdownMenuItem<int>(value: 0, child: Text('اختر التخصص')),
+                        ...specs.map(
+                          (s) => DropdownMenuItem<int>(
+                            value: s['id'] as int,
+                            child: Text('${s['name']}'),
+                          ),
+                        ),
+                      ],
+                      onChanged: (v) => setState(() => _specId = v ?? 0),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<int>(
+                    value: LocalCache.governorates.any((g) => g['id'] == _govId) ? _govId : 0,
+                    decoration: const InputDecoration(
+                      labelText: 'المحافظة',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: <DropdownMenuItem<int>>[
+                      const DropdownMenuItem<int>(value: 0, child: Text('اختر المحافظة')),
+                      ...LocalCache.governorates.map(
+                        (g) => DropdownMenuItem<int>(
+                          value: g['id'] as int,
+                          child: Text('${g['name']}'),
+                        ),
+                      ),
+                    ],
+                    onChanged: (v) => setState(() {
+                      _govId = v ?? 0;
+                      _cityId = 0;
+                      _syncDefaultCity();
+                    }),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<int>(
+                    value: cities.any((c) => c['id'] == _cityId) ? _cityId : 0,
+                    decoration: const InputDecoration(
+                      labelText: 'المدينة',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: <DropdownMenuItem<int>>[
+                      const DropdownMenuItem<int>(value: 0, child: Text('اختر المدينة')),
+                      ...cities.map(
+                        (c) => DropdownMenuItem<int>(
+                          value: c['id'] as int,
+                          child: Text('${c['name']}'),
+                        ),
+                      ),
+                    ],
+                    onChanged: (v) => setState(() => _cityId = v ?? 0),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _addressCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'العنوان بالتفصيل',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _mapsCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'رابط جوجل ماب (اختياري)',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _feeCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'سعر الخدمة الأساسية (جنيه)',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _aboutCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'نبذة عن النشاط',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _phoneCtrl,
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(
+                      labelText: 'رقم الموبايل (للدخول)',
+                      hintText: '01xxxxxxxxx',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _passCtrl,
+                    obscureText: true,
+                    decoration: const InputDecoration(
+                      labelText: 'كلمة السر',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  FilledButton(
+                    onPressed: _submitting ? null : _register,
+                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                    child: Text(_submitting ? 'جاري التسجيل...' : 'إرسال طلب التسجيل'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// 9. شاشة لوحة تحكم مقدم الخدمة و 10. شاشة إدارة الخدمات
+class ProviderDashboardScreen extends StatefulWidget {
+  final Map<String, dynamic> user;
+
+  const ProviderDashboardScreen({required this.user, super.key});
+
+  @override
+  State<ProviderDashboardScreen> createState() => _ProviderDashboardScreenState();
+}
+
+class _ProviderDashboardScreenState extends State<ProviderDashboardScreen> {
+  Map<String, dynamic>? _dash;
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final res = await ApiClient.call(
+        'provider_dashboard',
+        body: <String, dynamic>{
+          'username': widget.user['username'],
+          'password': widget.user['password'],
+        },
+      );
+      if (mounted) {
+        setState(() {
+          _dash = res;
+          _loading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e.toString();
+          _loading = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _setStatus(int bookingId, String status) async {
+    try {
+      await ApiClient.call(
+        'provider_update_status',
+        body: <String, dynamic>{
+          'username': widget.user['username'],
+          'password': widget.user['password'],
+          'booking_id': bookingId,
+          'status': status,
+        },
+      );
+      showToast(context, 'تم تحديث حالة الحجز');
+      _load();
+    } catch (e) {
+      showToast(context, e.toString());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final providerName = (_dash?['provider']?['name'] ?? widget.user['name'] ?? 'مقدم الخدمة').toString();
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('لوحة $providerName'),
+        actions: <Widget>[
+          IconButton(
+            tooltip: 'إدارة الخدمات',
+            icon: const Icon(Icons.miscellaneous_services_outlined),
+            onPressed: () async {
+              final services = ((_dash?['services'] as List?) ?? <dynamic>[])
+                  .whereType()
+                  .map((e) => Map<String, dynamic>.from(e))
+                  .toList();
+              await Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => ProviderServicesScreen(
+                    user: widget.user,
+                    initialServices: services,
+                  ),
+                ),
+              );
+              _load();
+            },
+          ),
+          IconButton(
+            tooltip: 'خروج',
+            icon: const Icon(Icons.logout),
+            onPressed: () async {
+              await LocalCache.clearSessionUser();
+              if (!context.mounted) return;
+              Navigator.pop(context);
+            },
+          ),
+        ],
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _error != null
+              ? _RetryBox(message: _error!, onRetry: _load)
+              : RefreshIndicator(
+                  onRefresh: _load,
+                  child: ListView(
+                    padding: const EdgeInsets.all(14),
+                    children: <Widget>[
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: _StatCard(
+                              title: 'الحجوزات',
+                              value: '${_dash?['stats']?['total_bookings'] ?? 0}',
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _StatCard(
+                              title: 'المكتملة',
+                              value: '${_dash?['stats']?['done_count'] ?? 0}',
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _StatCard(
+                              title: 'الإيرادات',
+                              value: Formatters.formatPrice((_dash?['stats']?['revenue'] as num?) ?? 0),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      const Text(
+                        'قائمة الحجوزات',
+                        style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(height: 8),
+                      ...(((_dash?['bookings'] as List?) ?? <dynamic>[])
+                          .whereType()
+                          .map((raw) {
+                        final b = Map<String, dynamic>.from(raw);
+                        final st = (b['status'] ?? 'booked').toString();
+                        return Card(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          child: Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: <Widget>[
+                                    Text(
+                                      '${b['patient_name']} · ${b['code']}',
+                                      style: const TextStyle(fontWeight: FontWeight.bold),
+                                    ),
+                                    Chip(label: Text(Formatters.statusText(st))),
+                                  ],
+                                ),
+                                Text('${b['service_name']} · ${Formatters.formatPrice((b['amount'] as num?) ?? 0)}'),
+                                Text('${b['bdate']} · ${Formatters.format12h('${b['btime'] ?? ''}')} · ${b['phone']}'),
+                                if (st == 'booked') ...[
+                                  const SizedBox(height: 10),
+                                  Row(
+                                    children: <Widget>[
+                                      Expanded(
+                                        child: FilledButton(
+                                          onPressed: () => _setStatus(b['id'] as int, 'done'),
+                                          child: const Text('إتمام الزيارة'),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: OutlinedButton(
+                                          onPressed: () => _setStatus(b['id'] as int, 'cancelled'),
+                                          child: const Text('إلغاء'),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        );
+                      })),
+                    ],
+                  ),
+                ),
+    );
+  }
+}
+
+class ProviderServicesScreen extends StatefulWidget {
+  final Map<String, dynamic> user;
+  final List> initialServices;
+
+  const ProviderServicesScreen({
+    required this.user,
+    required this.initialServices,
+    super.key,
+  });
+
+  @override
+  State<ProviderServicesScreen> createState() => _ProviderServicesScreenState();
+}
+
+class _ProviderServicesScreenState extends State<ProviderServicesScreen> {
+  late List> _services = List.of(widget.initialServices);
+  final TextEditingController _nameCtrl = TextEditingController();
+  final TextEditingController _descCtrl = TextEditingController();
+  final TextEditingController _priceCtrl = TextEditingController(text: '0');
+  final TextEditingController _durCtrl = TextEditingController(text: '20');
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _descCtrl.dispose();
+    _priceCtrl.dispose();
+    _durCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _refreshServices() async {
+    try {
+      final res = await ApiClient.call(
+        'provider_dashboard',
+        body: <String, dynamic>{
+          'username': widget.user['username'],
+          'password': widget.user['password'],
+        },
+      );
+      final list = ((res['services'] as List?) ?? <dynamic>[])
+          .whereType()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+      if (mounted) setState(() => _services = list);
+    } catch (_) {}
+  }
+
+  Future<void> _addService() async {
+    if (_nameCtrl.text.trim().isEmpty) {
+      showToast(context, 'اكتب اسم الخدمة أولاً');
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      await ApiClient.call(
+        'provider_save_service',
+        body: <String, dynamic>{
+          'username': widget.user['username'],
+          'password': widget.user['password'],
+          'name': _nameCtrl.text.trim(),
+          'description': _descCtrl.text.trim(),
+          'price': double.tryParse(_priceCtrl.text.trim()) ?? 0,
+          'duration': int.tryParse(_durCtrl.text.trim()) ?? 20,
+        },
+      );
+      _nameCtrl.clear();
+      _descCtrl.clear();
+      _priceCtrl.text = '0';
+      _durCtrl.text = '20';
+      showToast(context, 'تمت إضافة الخدمة');
+      await _refreshServices();
+    } catch (e) {
+      showToast(context, e.toString());
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('إدارة الخدمات والأسعار')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: <Widget>[
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  const Text('إضافة خدمة جديدة', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _nameCtrl,
+                    decoration: const InputDecoration(labelText: 'اسم الخدمة', border: OutlineInputBorder()),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _descCtrl,
+                    decoration: const InputDecoration(labelText: 'وصف الخدمة (اختياري)', border: OutlineInputBorder()),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: TextField(
+                          controller: _priceCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(labelText: 'السعر (جنيه)', border: OutlineInputBorder()),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: _durCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(labelText: 'المدة (دقيقة)', border: OutlineInputBorder()),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  FilledButton(
+                    onPressed: _saving ? null : _addService,
+                    child: Text(_saving ? 'جاري الحفظ...' : 'إضافة الخدمة'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          ..._services.map(
+            (s) => Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              child: ListTile(
+                title: Text('${s['name']}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: Text('المدة: ${s['duration']} دقيقة'),
+                trailing: Text(
+                  Formatters.formatPrice((s['price'] as num?) ?? 0),
+                  style: TextStyle(fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.primary),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// 11. شاشة لوحة الإدارة واعتماد مقدمي الخدمة
+class AdminDashboardScreen extends StatefulWidget {
+  final Map<String, dynamic> user;
+
+  const AdminDashboardScreen({required this.user, super.key});
+
+  @override
+  State<AdminDashboardScreen> createState() => _AdminDashboardScreenState();
+}
+
+class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
+  Map<String, dynamic>? _overview;
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final res = await ApiClient.call(
+        'admin_overview',
+        body: <String, dynamic>{
+          'username': widget.user['username'],
+          'password': widget.user['password'],
+        },
+      );
+      if (mounted) {
+        setState(() {
+          _overview = res;
+          _loading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e.toString();
+          _loading = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _toggleProvider(int pid, int approved) async {
+    try {
+      await ApiClient.call(
+        'admin_toggle_provider',
+        body: <String, dynamic>{
+          'username': widget.user['username'],
+          'password': widget.user['password'],
+          'provider_id': pid,
+          'approved': approved,
+        },
+      );
+      showToast(context, 'تم تحديث حالة الاعتماد');
+      _load();
+    } catch (e) {
+      showToast(context, e.toString());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final counts = (_overview?['counts'] as Map?) ?? <dynamic, dynamic>{};
+    final list = ((_overview?['providers'] as List?) ?? <dynamic>[])
+        .whereType()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('لوحة الإدارة'),
+        actions: <Widget>[
+          IconButton(
+            tooltip: 'خروج',
+            icon: const Icon(Icons.logout),
+            onPressed: () async {
+              await LocalCache.clearSessionUser();
+              if (!context.mounted) return;
+              Navigator.pop(context);
+            },
+          ),
+        ],
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _error != null
+              ? _RetryBox(message: _error!, onRetry: _load)
+              : RefreshIndicator(
+                  onRefresh: _load,
+                  child: ListView(
+                    padding: const EdgeInsets.all(14),
+                    children: <Widget>[
+                      Row(
+                        children: <Widget>[
+                          Expanded(child: _StatCard(title: 'معتمدون', value: '${counts['providers'] ?? 0}')),
+                          const SizedBox(width: 8),
+                          Expanded(child: _StatCard(title: 'بانتظار الموافقة', value: '${counts['pending'] ?? 0}')),
+                          const SizedBox(width: 8),
+                          Expanded(child: _StatCard(title: 'الحجوزات', value: '${counts['bookings'] ?? 0}')),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      const Text(
+                        'مقدمو الخدمة',
+                        style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(height: 8),
+                      ...list.map((p) {
+                        final isApproved = (p['approved'] as num?)?.toInt() == 1;
+                        return Card(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          child: ListTile(
+                            title: Text('${p['name']}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                            subtitle: Text('${p['cat'] ?? ''} · ${p['city'] ?? ''} · ${p['phone'] ?? ''}'),
+                            trailing: FilledButton.tonal(
+                              onPressed: () => _toggleProvider(p['id'] as int, isApproved ? 0 : 1),
+                              child: Text(isApproved ? 'إلغاء الاعتماد' : 'اعتماد'),
+                            ),
+                          ),
+                        );
+                      }),
+                    ],
+                  ),
+                ),
+    );
+  }
+}
+
+// 12. شاشة المزيد والحسابات والدعم الفني
 class MoreScreen extends StatelessWidget {
   const MoreScreen({super.key});
 
@@ -1921,6 +2916,9 @@ class MoreScreen extends StatelessWidget {
     final address = (s['footer_address'] ?? '').toString().trim();
     final waNum = (s['whatsapp_number'] ?? '').toString().trim();
     final waEnabled = s['whatsapp_enabled'].toString() == '1' && waNum.isNotEmpty;
+    final user = LocalCache.sessionUser;
+    final hasUser = user.isNotEmpty && (user['username'] ?? '').toString().isNotEmpty;
+    final role = (user['role'] ?? '').toString();
 
     return Scaffold(
       appBar: AppBar(title: const Text('المزيد')),
@@ -1929,9 +2927,46 @@ class MoreScreen extends StatelessWidget {
         children: <Widget>[
           Card(
             child: ListTile(
-              leading: const Icon(Icons.verified_outlined),
-              title: const Text('تطبيق مستقل متصل بقاعدة البيانات'),
-              subtitle: const Text('يعمل مباشرة عبر واجهة API الخاصة بالمنصة بدون تحويل لصفحات الويب'),
+              leading: Icon(hasUser ? Icons.verified_user : Icons.login),
+              title: Text(hasUser ? 'حساب: ${user['name'] ?? user['username']}' : 'حساب مقدمي الخدمة والإدارة'),
+              subtitle: Text(
+                hasUser
+                    ? 'الدور: $role · اضغط لفتح لوحة التحكم'
+                    : 'تسجيل دخول أو إنشاء حساب مقدم خدمة جديد',
+              ),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: () {
+                if (!hasUser) {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(builder: (_) => const LoginScreen()),
+                  );
+                } else if (role == 'clinic') {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(builder: (_) => ProviderDashboardScreen(user: user)),
+                  );
+                } else {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(builder: (_) => AdminDashboardScreen(user: user)),
+                  );
+                }
+              },
+            ),
+          ),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.person_add_alt_1_outlined),
+              title: const Text('تسجيل مقدم خدمة جديد'),
+              subtitle: const Text('أضف نشاطك أو عيادتك لاستقبال الحجوزات'),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(builder: (_) => const RegisterProviderScreen()),
+                );
+              },
             ),
           ),
           Card(
@@ -1973,6 +3008,29 @@ class MoreScreen extends StatelessWidget {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+class _StatCard extends StatelessWidget {
+  final String title;
+  final String value;
+
+  const _StatCard({required this.title, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          children: <Widget>[
+            Text(title, style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+            const SizedBox(height: 4),
+            Text(value, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+          ],
+        ),
       ),
     );
   }
