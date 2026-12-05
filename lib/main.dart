@@ -9,7 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 // ===== رابط الـ API الخاص بنفس قاعدة بيانات الموقع =====
 const kApi = 'https://khdmatk.wuaze.com/api.php';
 
-Future> api(
+Future<Map<String, dynamic>> api(
   String a, {
   Map<String, String>? query,
   Map<String, dynamic>? body,
@@ -44,7 +44,7 @@ Future> api(
 
 class Store {
   static late SharedPreferences p;
-  static List> books = [];
+  static List<Map<String, dynamic>> books = [];
   static List<dynamic> cachedCats = [];
   static List<dynamic> cachedProviders = [];
   static Map<String, dynamic> siteInfo = {};
@@ -120,7 +120,7 @@ String dayLabel(String s) {
 
 bool isUp(Map b) {
   if (b['status'] != 'booked') return false;
-  final dt = DateTime.parse('${b['date']}${b['time']}:00');
+  final dt = DateTime.parse('${b['date']} ${b['time']}:00');
   return dt.add(Duration(minutes: (b['dur'] as num).toInt())).isAfter(DateTime.now());
 }
 
@@ -412,7 +412,7 @@ class _ExploreState extends State<ExploreTab> {
               padding: const EdgeInsets.symmetric(horizontal: 12),
               children: [
                 chip('الكل', 0),
-                ...cats.map((x) => chip('${x['icon']}${x['name']}', x['id'] as int)),
+                ...cats.map((x) => chip('${x['icon']} ${x['name']}', x['id'] as int)),
               ],
             ),
           ),
@@ -514,7 +514,7 @@ class _ProviderState extends State<ProviderPage> {
                     style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
                   ),
                   Text(
-                    '${p['icon'] ?? ''}${p['cat'] ?? ''}${((p['spec'] ?? '') as String).isNotEmpty ? ' · ${p['spec']}' : ''}',
+                    '${p['icon'] ?? ''} ${p['cat'] ?? ''}${((p['spec'] ?? '') as String).isNotEmpty ? ' · ${p['spec']}' : ''}',
                   ),
                   if (((p['title'] ?? '') as String).isNotEmpty) Text(p['title'] as String),
                   const SizedBox(height: 6),
@@ -579,9 +579,9 @@ class _ProviderState extends State<ProviderPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('📍 ${p['gov']} –${p['city']}'),
+                  Text('📍 ${p['gov']} – ${p['city']}'),
                   Text('${p['address'] ?? ''}'),
-                  Text('🕒 ${t12(p['start'] as String)} –${t12(p['end'] as String)}'),
+                  Text('🕒 ${t12(p['start'] as String)} – ${t12(p['end'] as String)}'),
                   if (phone.isNotEmpty) Text('📞 $phone'),
                 ],
               ),
@@ -602,7 +602,7 @@ class _ProviderState extends State<ProviderPage> {
           ...rv.map(
             (r) => Card(
               child: ListTile(
-                title: Text('${r['n']}${'★' * ((r['r'] as int?) ?? 0)}'),
+                title: Text('${r['n']}  ${'★' * ((r['r'] as int?) ?? 0)}'),
                 subtitle: Text('${r['c']}\n${r['d']}'),
                 isThreeLine: true,
               ),
@@ -745,7 +745,7 @@ class _BookState extends State<BookPage> {
             children: widget.services
                 .map(
                   (s) => ChoiceChip(
-                    label: Text('${s['name']} ·${money((s['price'] as num?) ?? 0)}'),
+                    label: Text('${s['name']} · ${money((s['price'] as num?) ?? 0)}'),
                     selected: svc == s['id'],
                     onSelected: (_) {
                       setState(() => svc = s['id'] as int);
@@ -911,4 +911,368 @@ class _TicketState extends State<TicketPage> {
     try {
       final r = await api('cancel', body: {'code': b['code']});
       if (!mounted) return;
-      setState(() => b = Map<String, dynamic>.from(r['
+      setState(() => b = Map<String, dynamic>.from(r['booking'] as Map));
+      Store.save(b);
+    } catch (e) {
+      if (mounted) snack(context, e.toString());
+    }
+  }
+
+  Future<void> review() async {
+    if (stars == 0) {
+      setState(() => err = 'اختار عدد النجوم.');
+      return;
+    }
+    if (rc.text.trim().isEmpty) {
+      setState(() => err = 'اكتب رأيك من فضلك.');
+      return;
+    }
+    setState(() {
+      busy = true;
+      err = '';
+    });
+    try {
+      final r = await api(
+        'review',
+        body: {'code': b['code'], 'rating': stars, 'comment': rc.text.trim()},
+      );
+      if (!mounted) return;
+      setState(() {
+        b = Map<String, dynamic>.from(r['booking'] as Map);
+        busy = false;
+      });
+      Store.save(b);
+      snack(context, 'شكرًا على تقييمك!');
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          busy = false;
+          err = e.toString();
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final st = b['status'] as String;
+    final maps = (b['maps'] ?? '').toString();
+    final wm =
+        'تم حجزك في ${b['provider']}\nالخدمة: ${b['service']}\nالتاريخ: ${b['date']} - الساعة: ${t12(b['time'] as String)}\nكود الحجز: ${b['code']}\nالعنوان: ${b['address']}${maps.isEmpty ? '' : '\nالموقع: $maps'}';
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('تذكرة الحجز')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          if (widget.msg != null)
+            Card(
+              color: Theme.of(context).colorScheme.primaryContainer,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text(
+                  widget.msg!,
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ),
+            ),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Chip(label: Text(statusLabel(st))),
+                  Text(
+                    '${b['provider']}',
+                    style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+                  ),
+                  Text('${b['service']} · ${money((b['amount'] as num?) ?? 0)}'),
+                  Text('📅 ${dayLabel(b['date'] as String)} · ⏰ ${t12(b['time'] as String)}'),
+                  Text('📍 ${b['address']}'),
+                  Text('باسم ${b['name']} · ${b['phone']}'),
+                  if (st == 'booked') ...[
+                    const SizedBox(height: 14),
+                    Center(
+                      child: Container(
+                        padding: const EdgeInsets.all(10),
+                        color: Colors.white,
+                        child: QrImageView(
+                          data: b['scan'] as String,
+                          size: 200,
+                          backgroundColor: Colors.white,
+                        ),
+                      ),
+                    ),
+                    Center(
+                      child: Text(
+                        b['code'] as String,
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          letterSpacing: 2,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    const Center(child: Text('اعرض الكود ده عند وصولك للمكان')),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          if (st == 'booked') ...[
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.tonal(
+                    onPressed: () => openExternal(
+                      'https://wa.me/?text=${Uri.encodeComponent(wm)}',
+                    ),
+                    child: const Text('إرسال واتساب'),
+                  ),
+                ),
+                if (maps.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: FilledButton.tonal(
+                      onPressed: () => openExternal(maps),
+                      child: const Text('الموقع'),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton(
+              onPressed: cancel,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Theme.of(context).colorScheme.error,
+              ),
+              child: const Text('إلغاء الحجز'),
+            ),
+          ],
+          if (st == 'done' && b['reviewed'] == true)
+            const Card(
+              child: Padding(
+                padding: EdgeInsets.all(16),
+                child: Text('شكرًا، تم تسجيل تقييمك ⭐'),
+              ),
+            ),
+          if (st == 'done' && b['reviewed'] != true)
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'قيّم تجربتك',
+                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                    ),
+                    Row(
+                      children: List.generate(
+                        5,
+                        (i) => IconButton(
+                          onPressed: () => setState(() => stars = i + 1),
+                          icon: Icon(
+                            i < stars ? Icons.star : Icons.star_border,
+                            color: Colors.amber,
+                            size: 32,
+                          ),
+                        ),
+                      ),
+                    ),
+                    TextField(
+                      controller: rc,
+                      maxLines: 3,
+                      decoration: const InputDecoration(
+                        labelText: 'رأيك في التجربة',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    if (err.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(
+                          err,
+                          style: TextStyle(color: Theme.of(context).colorScheme.error),
+                        ),
+                      ),
+                    const SizedBox(height: 8),
+                    FilledButton(
+                      onPressed: busy ? null : review,
+                      child: const Text('إرسال التقييم'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class MyTab extends StatefulWidget {
+  const MyTab({super.key});
+  @override
+  State<MyTab> createState() => _MyState();
+}
+
+class _MyState extends State<MyTab> {
+  String? off;
+
+  @override
+  void initState() {
+    super.initState();
+    refresh();
+  }
+
+  Future<void> refresh() async {
+    if (Store.books.isEmpty) return;
+    try {
+      final r = await api('bookings', body: {
+        'codes': Store.books.map((b) => b['code']).toList(),
+      });
+      for (final b in (r['items'] as List)) {
+        Store.save(Map<String, dynamic>.from(b as Map));
+      }
+      if (mounted) setState(() => off = null);
+    } catch (_) {
+      if (mounted) {
+        setState(() => off = 'مفيش اتصال، ده آخر ما اتحفظ على جهازك.');
+      }
+    }
+  }
+
+  Widget tile(Map<String, dynamic> b) => Card(
+        child: ListTile(
+          onTap: () async {
+            await Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => TicketPage(b)),
+            );
+            if (mounted) setState(() {});
+          },
+          leading: Icon(
+            b['status'] == 'done'
+                ? Icons.check_circle
+                : b['status'] == 'cancelled'
+                    ? Icons.cancel
+                    : Icons.confirmation_number,
+          ),
+          title: Text('${b['provider']}'),
+          subtitle: Text(
+            '${b['service']}\n${dayLabel(b['date'] as String)} · ${t12(b['time'] as String)}',
+          ),
+          isThreeLine: true,
+          trailing: Text(statusLabel(b['status'] as String)),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final up = Store.books.where(isUp).toList()
+      ..sort((a, b) => '${a['date']}${a['time']}'.compareTo('${b['date']}${b['time']}'));
+    final past = Store.books.where((b) => !isUp(b)).toList()
+      ..sort((a, b) => '${b['date']}${b['time']}'.compareTo('${a['date']}${a['time']}'));
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('حجوزاتي')),
+      body: Store.books.isEmpty
+          ? const Center(child: Text('لسه مفيش حجوزات.'))
+          : RefreshIndicator(
+              onRefresh: refresh,
+              child: ListView(
+                padding: const EdgeInsets.all(12),
+                children: [
+                  if (off != null)
+                    Padding(padding: const EdgeInsets.all(8), child: Text('⚠️ $off')),
+                  if (up.isNotEmpty)
+                    const Padding(
+                      padding: EdgeInsets.all(8),
+                      child: Text(
+                        'القادمة',
+                        style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  ...up.map(tile),
+                  if (past.isNotEmpty)
+                    const Padding(
+                      padding: EdgeInsets.all(8),
+                      child: Text(
+                        'السابقة',
+                        style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  ...past.map(tile),
+                  const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: Text(
+                      'حجوزاتك محفوظة على موبايلك ومش محتاجة حساب.',
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+    );
+  }
+}
+
+class MoreTab extends StatelessWidget {
+  const MoreTab({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Store.siteInfo;
+    final phone = (s['footer_phone'] ?? '').toString().trim();
+    final email = (s['footer_email'] ?? '').toString().trim();
+    final address = (s['footer_address'] ?? '').toString().trim();
+    final wa = (s['whatsapp_number'] ?? '').toString().trim();
+    final waOn = s['whatsapp_enabled'].toString() == '1' && wa.isNotEmpty;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('المزيد')),
+      body: ListView(
+        padding: const EdgeInsets.all(12),
+        children: [
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.storage_rounded),
+              title: const Text('قاعدة البيانات والربط'),
+              subtitle: const Text('متصل مباشرة بنفس قاعدة بيانات الموقع عبر API'),
+            ),
+          ),
+          if (address.isNotEmpty || phone.isNotEmpty || email.isNotEmpty)
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'بيانات التواصل',
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                    ),
+                    if (address.isNotEmpty) Text('📍 $address'),
+                    if (phone.isNotEmpty) Text('📞 $phone'),
+                    if (email.isNotEmpty) Text('✉️ $email'),
+                  ],
+                ),
+              ),
+            ),
+          if (waOn)
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.support_agent),
+                title: const Text('الدعم الفني عبر واتساب'),
+                subtitle: Text(wa),
+                onTap: () => openExternal(waLink(wa, 'أهلاً، أحتاج مساعدة بخصوص الحجز')),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
